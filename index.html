@@ -58,7 +58,6 @@ body.recordActive{padding-bottom:95px}
   .phaseDisclosure{margin-top:4px}
   .phaseDisclosure summary{cursor:pointer;color:#214a73;font-weight:650;min-height:44px;padding:10px 0}
   .phaseSummary{font-size:12px;font-weight:400;color:#405d75;margin-left:6px;white-space:nowrap}
-  .combinedResult{margin-top:8px;min-height:44px}
   .phase h3{margin:2px 0 10px}
   .phase .extraChecks .grid{grid-template-columns:1fr;gap:2px}
   .phase button{width:100%;min-height:44px;padding:8px;font-size:13px}
@@ -121,7 +120,6 @@ body.recordActive{padding-bottom:95px}
 <h2>運転者・車両</h2>
 <div class="crewActions"><div><label for="crewSelect">登録済み運転者</label><select id="crewSelect" onchange="addRegisteredDriver(this)"></select></div><button type="button" class="alt" onclick="openQuickAdd()">＋ 新規</button></div>
 <p class="muted" id="carryoverInfo" aria-live="polite"></p>
-<p class="muted" id="resultHint">実際の測定・確認後に、該当する「実測結果を登録」を押してください。</p>
 <div id="persons"></div>
 <button class="warn hide" id="deleteDayButton" onclick="deleteDay()">この日の記録を削除</button>
 <div id="undoBar" class="row hide"><span id="undoMessage" role="status"></span><button class="alt" onclick="undoDelete()">元に戻す</button></div>
@@ -151,12 +149,18 @@ body.recordActive{padding-bottom:95px}
 <div id="quickSheet" class="quickSheet hide" role="dialog" aria-modal="true" aria-label="運転者と車両を追加">
  <div class="row" style="justify-content:space-between"><h2>運転者・車両を追加</h2><button type="button" class="alt" onclick="closeFloatingTools()">閉じる ×</button></div>
  <div class="grid" style="margin-top:11px"><div class="field"><label for="quickName">運転者名</label><input id="quickName" tabindex="0" autocomplete="off" placeholder="運転者名" aria-label="運転者名"><button type="button" class="alt moveNext" onclick="focusPlate('quick')">車両番号へ →</button></div><div class="field"><label for="quickPlate">車両番号</label><input id="quickPlate" tabindex="0" autocomplete="off" placeholder="車両番号" aria-label="車両番号"></div></div>
- <div>
-  <p class="muted" id="quickDefaults"></p>
-  <div class="row"><button type="button" class="quickAddConfirm" onclick="commitQuickAdd('both')">前後とも実測済みで追加</button><button type="button" class="alt" onclick="commitQuickAdd('before')">運転前のみ実測済みで追加</button></div>
- </div>
+ <p class="muted" id="quickDefaults"></p>
+ <details id="quickAddOptions" class="extraChecks">
+  <summary>運転前だけ済んだとき・氏名だけ控えるとき</summary>
+  <label for="quickMode">追加する内容</label>
+  <select id="quickMode" onchange="renderQuickDefaults()">
+   <option value="both">運転前後の記録</option>
+   <option value="before">運転前の記録</option>
+   <option value="roster">氏名・車両だけ</option>
+  </select>
+ </details>
  <p id="quickAddError" class="muted" role="alert" hidden></p>
- <button type="button" class="alt" style="margin-top:8px" onclick="commitQuickAdd('roster')">氏名・車両だけ追加</button>
+ <button type="button" class="quickAddConfirm" style="width:100%" onclick="commitQuickAdd()">この日に追加</button>
 </div>
 <div id="toast" role="status"></div><script src="report-pdf.js?v=44"></script><script>
 const KEY='maruhachi_alcohol_ver44';
@@ -320,7 +324,6 @@ function loadDay({empty=false}={}){
   document.getElementById('weatherMsg').textContent='位置情報を許可すると、現在地付近の天候を取得できます。';
   document.getElementById('carryoverInfo').textContent=previous?`前回（${previous.date}）の氏名と車両番号を表示しています。`:'';
   document.getElementById('backToOverview').classList.toggle('hide',!fromOverview);
-  document.getElementById('resultHint').classList.toggle('hide',fromOverview);
   renderPersons(day?.persons||previous?.crew.map(person=>blankPerson(person))||[]);
   updateDayActions();
 }
@@ -353,12 +356,10 @@ function personHtml(p,i){
       ${field(key,'method','確認方法')}${field(key,'detectorUsed','検知器の使用')}
       ${field(key,'condition','検知器の状態')}${field(key,'alcohol','酒気帯び')}
       ${field(key,'instruction','指示事項')}${field(key,'remarks','その他')}
-    </div></details>
+    </div><label class="check phaseComplete hide"><input type="checkbox" data-check-phase="${key}" data-i="${i}"> 点呼済み</label></details>
     <span class="phaseStatus" aria-live="polite"></span>
-    <button type="button" aria-label="${title}の実測結果を登録" onclick="registerResult(${i},'${key}')">実測結果を登録</button>
   </section>`;
-  const phases=`<div class="phaseGrid">${Object.entries(phaseNames).map(([key,title])=>phase(key,title)).join('')}</div>
-    <button type="button" class="alt combinedResult hide" onclick="registerResult(${i},'both')">前後とも実測済みで登録</button>`;
+  const phases=`<div class="phaseGrid">${Object.entries(phaseNames).map(([key,title])=>phase(key,title)).join('')}</div>`;
   const results=fromOverview
     ? `<details class="phaseDisclosure"><summary>測定結果 <span class="phaseSummary"></span></summary>${phases}</details>`
     : phases;
@@ -381,9 +382,13 @@ function collect(){
     });
     const changedIdentity=pairKey(p)!==pairKey(prior);
     for(const k of Object.keys(phaseNames)){
-      if(changedIdentity||Object.keys(p[k]).some(f=>typeof p[k][f]==='string'&&p[k][f]!==String(prior[k][f]??''))){
-        p[k].review='draft';
-        delete p[k].checker;
+      const result=p[k];
+      if(changedIdentity){
+        result.review='draft';
+        delete result.checker;
+      }else if(resultForPrint(prior[k]).review){
+        if(validResult(result))result.time=normalizedResultTime(result.time);
+        else if(validResult(prior[k]))p[k]=structuredClone(prior[k]);
       }
     }
     return p;
@@ -423,9 +428,8 @@ function updateResultLabels(people){
       const status=phase.querySelector('.phaseStatus');
       status.textContent=registered?'登録済み':legacy?'引き継いだ記録':'';
       status.classList.toggle('done',registered||legacy);
-      phase.querySelector('button').disabled=registered;
+      phase.querySelector('.phaseComplete').classList.toggle('hide',registered||legacy);
     });
-    node.querySelector('.combinedResult').classList.toggle('hide',Boolean(resultForPrint(p.before).review||resultForPrint(p.after).review));
   });
 }
 
@@ -554,44 +558,38 @@ function normalizedResultTime(value){
   return calendarPad(match[1])+':'+calendarPad(match[2]||0);
 }
 
-document.getElementById('persons').addEventListener('input',event=>{
-  const field=event.target;
-  if(!field.dataset.f)return;
-  updateResultLabels(collect());
-  scheduleSave();
-});
+function validResult(result){
+  const time=normalizedResultTime(String(result.time??''));
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(time)&&Boolean(String(result.value??'').trim())&&
+    Number.isFinite(Number(result.value))&&Number(result.value)>=0&&
+    Object.entries(resultOptions).every(([field,choices])=>choices.includes(result[field]));
+}
+
 document.getElementById('persons').addEventListener('change',event=>{
   const field=event.target;
-  if(field.dataset.f==='time'){
-    field.value=normalizedResultTime(field.value);
-    scheduleSave();
+  const {i,k,f,checkPhase}=field.dataset;
+  if(!f&&!checkPhase)return;
+  if(f==='time')field.value=normalizedResultTime(field.value);
+  const people=collect();
+  const person=people[i];
+  if(checkPhase){
+    const result=person[checkPhase];
+    if(!field.checked||resultForPrint(result).review)return;
+    if(!validPair(person)||!validResult(result)){
+      field.checked=false;
+      toast('氏名・車両番号・実際の測定内容を確認してください。');
+      return;
+    }
+    Object.assign(result,{time:normalizedResultTime(result.time),review:'registered',checker:currentChecker()});
+    field.checked=false;
+  }else if(k&&person[k][f]!==field.value){
+    field.value=person[k][f];
+    toast('有効な時刻と測定内容を入力してください。');
   }
+  if(saveDay(people))updateResultLabels(people);
 });
 window.addEventListener('pagehide',saveDayIfEditing);
 
-function registerResult(i,phase){
-  const people=collect(),p=people[i];
-  if(!validPair(p)){toast('運転者名と車両番号を入力してください。');return}
-  const keys=phase==='both'?['before','after']:[phase];
-  const checker=currentChecker();
-  for(const key of keys){
-    const result=p[key];
-    const time=normalizedResultTime(result.time);
-    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!result.value||!Number.isFinite(Number(result.value))||Number(result.value)<0){
-      toast(phaseNames[key]+'の確認時刻と測定値を入力してください。');return;
-    }
-    if(Object.entries(resultOptions).some(([field,choices])=>!choices.includes(result[field]))){
-      toast(phaseNames[key]+'の「詳細」を開いて確認内容を入力してください。');return;
-    }
-    Object.assign(result,{time,review:'registered',checker});
-  }
-  if(!saveDay(people))return;
-  for(const key of keys){
-    document.getElementById(`person-${i}-${key}-time`).value=p[key].time;
-  }
-  updateResultLabels(people);
-  toast((phase==='both'?'運転前後':phaseNames[phase])+'の実測結果を登録しました。');
-}
 function currentChecker(){return db.settings.checker.trim()||DEFAULT_CHECKER}
 function saveSettings(){db.settings.company=document.getElementById('company').value;db.settings.checker=document.getElementById('checker').value;db.settings.before=document.getElementById('defaultBefore').value;db.settings.after=document.getElementById('defaultAfter').value;persist()}function renderSettings(){let s=db.settings;document.getElementById('company').value=s.company;document.getElementById('checker').value=s.checker;document.getElementById('checker').placeholder='初期値：'+DEFAULT_CHECKER;document.getElementById('defaultBefore').value=s.before;document.getElementById('defaultAfter').value=s.after;document.getElementById('masterList').innerHTML=s.masters.map((p,i)=>`<div class="grid" style="margin-bottom:8px"><input aria-label="運転者名" placeholder="運転者名" value="${esc(p.name)}" onchange="updateMaster(${i},'name',this.value)"><div class="row" style="flex-wrap:nowrap"><input aria-label="車両番号" placeholder="車両番号" value="${esc(p.plate)}" onchange="updateMaster(${i},'plate',this.value)"><button class="warn" onclick="deleteMaster(${i})">×</button></div></div>`).join('')}function updateMaster(i,key,value){db.settings.masters[i][key]=value;persist();renderCrewOptions(collect())}function addMaster(){db.settings.masters.push({name:'',plate:''});persist();renderSettings()}function deleteMaster(i){db.settings.masters.splice(i,1);persist();renderSettings();renderCrewOptions(collect())}
 
@@ -616,7 +614,9 @@ function openQuickAdd(){
   closeFloatingTools();
   document.getElementById('quickName').value='';
   document.getElementById('quickPlate').value='';
-  document.getElementById('quickDefaults').textContent=`次の実測結果で追加：前 ${defaultResultTime('before')} ／ 後 ${defaultResultTime('after')}・0.00 mg/L・TEL・使用 有・状態 良・酒気帯び 無 ／ 確認者 ${currentChecker()}`;
+  document.getElementById('quickMode').value='both';
+  document.getElementById('quickAddOptions').open=false;
+  renderQuickDefaults();
   document.getElementById('quickAddError').hidden=true;
   document.getElementById('quickBackdrop').classList.remove('hide');
   document.getElementById('quickSheet').classList.remove('hide');
@@ -687,7 +687,15 @@ function personNameTab(event){
   if(plate){event.preventDefault();plate.focus()}
  }
 }
-function commitQuickAdd(mode){
+function renderQuickDefaults(){
+  const {phases}=addModes[document.getElementById('quickMode').value];
+  const times=phases.map(key=>phaseNames[key]+' '+defaultResultTime(key)).join(' ／ ');
+  document.getElementById('quickDefaults').textContent=times
+    ? `点呼済みで初期値どおりの方を追加します。 ${times}・0.00 mg/L・TEL・検知器 有・状態 良・酒気帯び 無 ／ 確認者 ${currentChecker()}`
+    : '氏名と車両番号を控えます。';
+}
+
+function commitQuickAdd(){
   const name=document.getElementById('quickName').value.trim();
   const plate=document.getElementById('quickPlate').value.trim();
   const error=document.getElementById('quickAddError');
@@ -695,7 +703,7 @@ function commitQuickAdd(mode){
     error.textContent=message;
     error.hidden=false;
   };
-  const {phases}=addModes[mode];
+  const {phases}=addModes[document.getElementById('quickMode').value];
   error.hidden=true;
   if(addDriver({name,plate},{phases,report}))closeFloatingTools();
 }
@@ -768,7 +776,7 @@ function renderMonthly(){
     [person.before,person.after].some(result=>!resultForPrint(result).review)));
   document.getElementById('monthList').innerHTML=peopleCount
     ? `<p>帳票 ${days.length}日 ／ 延べ ${peopleCount}人</p>${pending.length
-      ? `<p class="muted">赤丸が空欄の測定は、実際に確認した分を登録するとPDFに入ります。</p>
+      ? `<p class="muted">空欄の測定は、該当日の「詳細」で点呼済みにするとPDFに入ります。</p>
          <div class="row">${pending.map(date=>`<button type="button" class="alt" onclick="openReportResults('${date}')">${Number(date.slice(5,7))}/${Number(date.slice(8))}の測定結果</button>`).join('')}</div>`
       : ''}`
     : '<p><strong>この月に印刷できる運転者の記録はありません。</strong></p>';
@@ -780,6 +788,9 @@ function openReportResults(date){
   const details=document.querySelectorAll('#persons .phaseDisclosure')[index];
   if(details){
     details.open=true;
+    for(const phase of details.querySelectorAll('.phase')){
+      if(!phase.querySelector('.phaseComplete').classList.contains('hide'))phase.querySelector('.extraChecks').open=true;
+    }
     details.scrollIntoView({block:'nearest'});
   }
 }
