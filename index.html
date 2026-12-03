@@ -457,7 +457,7 @@ function addDriver(pair,{phases=[],report=toast}={}){
   for(const key of phases){
     const result=person[key];
     const time=normalizedResultTime(result.time);
-    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||new Date(loadedDate+'T'+time)>new Date()){
+    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){
       report(phaseNames[key]+'の初期時刻で登録できません。名簿に追加して、測定結果から実際の時刻を入力してください。');
       return false;
     }
@@ -567,9 +567,6 @@ function registerResult(i,k){
   }
   if(Object.entries(resultOptions).some(([f,choices])=>!choices.includes(x[f]))){
     toast('「詳細」を開いて確認内容を入力してください。');return;
-  }
-  if(new Date(loadedDate+'T'+time)>new Date()){
-    toast('確認時刻が未来です。実際の確認時刻を入力してください。');return;
   }
   x.time=time;
   x.review='registered';
