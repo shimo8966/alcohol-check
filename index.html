@@ -255,7 +255,11 @@ function persist(data=db){
   try{localStorage.setItem(KEY,JSON.stringify(data));db=data;return true}
   catch(e){toast('端末に保存できませんでした。空き容量やブラウザ設定をご確認ください。');return false}
 }function toast(x){let t=document.getElementById('toast');t.textContent=x;t.style.display='block';setTimeout(()=>t.style.display='none',2400)}function esc(x){return String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function showTab(tab){if(!saveDayIfEditing())return;const fromMonthlyList=!document.getElementById('overview').classList.contains('hide');for(const n of ['record','overview','monthly','settings']){document.getElementById(n).classList.toggle('hide',n!==tab);const b=document.getElementById('tab'+n[0].toUpperCase()+n.slice(1));b.className=n===tab?'active':'alt'}if(tab==='overview')renderOverview();if(tab==='monthly'){if(fromMonthlyList)document.getElementById('month').value=document.getElementById('overviewMonth').value;renderMonthly();}if(tab==='settings')renderSettings();if(tab==='record')updateRecordChecker(renderedPeople);document.getElementById('quickDock').classList.toggle('hide',tab!=='record');document.body.classList.toggle('recordActive',tab==='record');if(tab!=='record')closeFloatingTools()}
-function blankPerson(master,settings=db.settings){return {name:master?.name||'',plate:master?.plate||'',before:{time:settings.before,value:'0.00',review:'draft',method:'TEL',detectorUsed:'有',condition:'良',alcohol:'無',instruction:'無',remarks:'無'},after:{time:settings.after,value:'0.00',review:'draft',method:'TEL',detectorUsed:'有',condition:'良',alcohol:'無',instruction:'無',remarks:'無'}}}
+function defaultResultTime(phase,settings=db.settings){
+  const time=normalizedResultTime(String(settings[phase]??''));
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(time)?time:defaults.settings[phase];
+}
+function blankPerson(master,settings=db.settings){return {name:master?.name||'',plate:master?.plate||'',before:{time:defaultResultTime('before',settings),value:'0.00',review:'draft',method:'TEL',detectorUsed:'有',condition:'良',alcohol:'無',instruction:'無',remarks:'無'},after:{time:defaultResultTime('after',settings),value:'0.00',review:'draft',method:'TEL',detectorUsed:'有',condition:'良',alcohol:'無',instruction:'無',remarks:'無'}}}
 // Copy names and vehicle registrations only. Never copy measurement results or confirmation.
 function previousCrew(date){
   const prior=Object.keys(db.days).filter(d=>d<date&&Array.isArray(db.days[d]?.persons)&&db.days[d].persons.some(p=>(p.name||'').trim()||(p.plate||'').trim())).sort().reverse();
@@ -286,7 +290,7 @@ function loadDay({empty=false}={}){
   document.getElementById('carryoverInfo').textContent=previous?`前回（${previous.date}）の氏名と車両番号を表示しています。`:'';
   document.getElementById('backToOverview').classList.toggle('hide',!fromOverview);
   document.getElementById('resultHint').classList.toggle('hide',fromOverview);
-  renderPersons(day?.persons||previous?.crew.map(blankPerson)||[]);
+  renderPersons(day?.persons||previous?.crew.map(person=>blankPerson(person))||[]);
   updateDayActions();
 }
 
@@ -312,7 +316,7 @@ function personHtml(p,i){
   };
   const phase=(key,title)=>`<section class="phase" aria-label="${title}">
     <h3>${title}</h3>
-    ${field(key,'time','確認時刻','inputmode="numeric" placeholder="07:00"')}
+    ${field(key,'time','確認時刻','inputmode="numeric"')}
     ${field(key,'value','測定値（mg/L）','type="number" inputmode="decimal" step="0.01" min="0"')}
     <details class="extraChecks"><summary>詳細</summary><div class="grid">
       ${field(key,'method','確認方法')}${field(key,'detectorUsed','検知器の使用')}
@@ -356,7 +360,15 @@ function collect(){
 
 function renderPersons(people){
   renderedPeople=structuredClone(people);
-  document.getElementById('persons').innerHTML=people.map(personHtml).join('');
+  for(const person of renderedPeople){
+    for(const phase of Object.keys(phaseNames)){
+      const result=person[phase];
+      if(result.review==='draft'&&!String(result.time??'').trim()){
+        result.time=defaultResultTime(phase);
+      }
+    }
+  }
+  document.getElementById('persons').innerHTML=renderedPeople.map(personHtml).join('');
   renderCrewOptions(people);
   updateResultLabels(people);
   updateRecordChecker(people);
@@ -583,7 +595,7 @@ function openQuickAdd(){
   document.getElementById('quickCheckerField').classList.toggle('hide',Boolean(db.settings.checker.trim()));
   document.getElementById('quickMeasured').classList.toggle('hide',!fromOverview);
   document.getElementById('quickRosterOnly').textContent=fromOverview?'氏名・車両だけ追加':'この日に追加';
-  document.getElementById('quickDefaults').textContent=`実測結果が初期値と同じ場合：前 ${db.settings.before} ／ 後 ${db.settings.after}・0.00 mg/L・TEL・使用 有・状態 良・酒気帯び 無`;
+  document.getElementById('quickDefaults').textContent=`実測結果が初期値と同じ場合：前 ${defaultResultTime('before')} ／ 後 ${defaultResultTime('after')}・0.00 mg/L・TEL・使用 有・状態 良・酒気帯び 無`;
   document.getElementById('quickAddError').hidden=true;
   document.getElementById('quickBackdrop').classList.remove('hide');
   document.getElementById('quickSheet').classList.remove('hide');
@@ -759,14 +771,14 @@ const wd=['日','月','火','水','木','金','土'];function pageHtml(d,day,{sh
  const resultRow=p=>{
   const b=resultForPrint(p.before),a=resultForPrint(p.after);
   const checkers=[...new Set([b,a].map(x=>x.review==='registered'?x.checker:x.review==='legacy'?db.settings.checker:'').filter(Boolean))].join(' ／ ');
-  const side=(result,confirmed)=>{
+  const side=(phase,result,confirmed)=>{
    const draft=showDrafts&&result&&!confirmed.review;
-   const x=draft?result:confirmed;
+   const x=draft?{...result,time:result.time||defaultResultTime(phase)}:confirmed;
    return `<td rowspan="3">${esc(x.time||'')}</td><td rowspan="3">${choicesPrint(x.detectorUsed,['有','無'])}</td><td rowspan="3">${method(x)}</td><td rowspan="3">${choicesPrint(x.condition,['良','否'])}</td><td rowspan="3">${fmt(x.value)}</td><td rowspan="3">${choicesPrint(x.alcohol,['有','無'])}</td><td rowspan="3">${esc(x.instruction||'')}</td><td rowspan="3">${esc(x.remarks||'')}</td>`;
   };
   // Each driver occupies three actual table rows. Checker's name repeats for every driver.
   // Inspection columns span only that driver's three rows, never adjacent drivers.
-  const first=`<tr class="personFirst"><td class="whoLine">${esc(checkers)}</td>${side(p.before,b)}${side(p.after,a)}</tr>`;
+  const first=`<tr class="personFirst"><td class="whoLine">${esc(checkers)}</td>${side('before',p.before,b)}${side('after',p.after,a)}</tr>`;
   const second=`<tr class="personMiddle"><td class="whoLine">${esc(p.name||'')}</td></tr>`;
   const third=`<tr class="personLast"><td class="whoLine">${esc(p.plate||'')}</td></tr>`;
   return first+second+third;
