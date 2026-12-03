@@ -781,7 +781,13 @@ const wd=['日','月','火','水','木','金','土'];function pageHtml(d,day,{sh
  const method=(x)=>choicesPrint(x?.method,['対面','TEL','TVTEL']);
  const resultRow=p=>{
   const b=resultForPrint(p.before),a=resultForPrint(p.after);
-  const checkers=[...new Set([b,a].map(x=>x.review==='registered'?x.checker:x.review==='legacy'?db.settings.checker:'').filter(Boolean))].join(' ／ ');
+  const defaultChecker=db.settings.checker.trim();
+  const checkers=[...new Set([b,a].map(result=>{
+   if(result.review==='legacy')return defaultChecker;
+   if(result.review==='registered')return result.checker;
+   return '';
+  }).filter(Boolean))].join(' ／ ');
+  const checkerLabel=checkers||(showDrafts?defaultChecker:'');
   const side=(phase,result,confirmed)=>{
    const draft=showDrafts&&result&&!confirmed.review;
    const x=draft?{...result,time:result.time||defaultResultTime(phase)}:confirmed;
@@ -789,7 +795,7 @@ const wd=['日','月','火','水','木','金','土'];function pageHtml(d,day,{sh
   };
   // Each driver occupies three actual table rows. Checker's name repeats for every driver.
   // Inspection columns span only that driver's three rows, never adjacent drivers.
-  const first=`<tr class="personFirst"><td class="whoLine">${esc(checkers)}</td>${side('before',p.before,b)}${side('after',p.after,a)}</tr>`;
+  const first=`<tr class="personFirst"><td class="whoLine">${esc(checkerLabel)}</td>${side('before',p.before,b)}${side('after',p.after,a)}</tr>`;
   const second=`<tr class="personMiddle"><td class="whoLine">${esc(p.name||'')}</td></tr>`;
   const third=`<tr class="personLast"><td class="whoLine">${esc(p.plate||'')}</td></tr>`;
   return first+second+third;
