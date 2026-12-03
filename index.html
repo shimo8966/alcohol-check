@@ -120,6 +120,10 @@ body.recordActive{padding-bottom:95px}
 <h2>月末のPDF出力</h2>
 <div class="field"><label for="month">対象月</label><input type="month" id="month" onchange="renderMonthly()"></div>
 <div id="monthList" aria-live="polite"></div>
+<div class="field hide" id="reportCheckerField">
+  <label for="reportChecker">確認者名</label>
+  <input id="reportChecker" autocomplete="off" placeholder="確認者名を入力" onchange="updateReportChecker()">
+</div>
 <div class="row"><button class="alt" onclick="if(previewMonth())document.getElementById('screenPreview').scrollIntoView()">印刷イメージを表示</button><button id="makePdfButton" onclick="prepareReportPdf()">メール用PDFを作成</button><button class="alt" onclick="if(buildPrintPages())window.print()">印刷</button><button class="alt" onclick="exportBackup()">全記録をバックアップ</button></div>
 <div id="printHelp" class="note hide">
 <p id="pdfFileStatus" role="status"></p>
@@ -758,9 +762,23 @@ function showMonthPdf(month){
   showTab('monthly');
   document.getElementById('monthly').scrollIntoView();
 }
+function updateReportChecker(){
+  const field=document.getElementById('reportChecker');
+  const checker=field.value.trim();
+  if(!checker||db.settings.checker.trim())return;
+  if(!persist({...db,settings:{...db.settings,checker}}))return;
+  field.value='';
+  if(document.getElementById('screenPreview').style.display==='block')previewMonth();
+  else renderMonthly();
+}
+
 function renderMonthly(){
   const days=daysForMonth();
-  const peopleCount=days.reduce((sum,d)=>sum+printPeople(db.days[d]).length,0);
+  const people=days.flatMap(d=>printPeople(db.days[d]));
+  const peopleCount=people.length;
+  const missingChecker=!db.settings.checker.trim()&&people.some(person=>
+    ![person.before,person.after].some(result=>result?.review==='registered'&&String(result.checker??'').trim()));
+  document.getElementById('reportCheckerField').classList.toggle('hide',!missingChecker);
   document.getElementById('monthList').innerHTML=peopleCount
     ? `<p>帳票 ${days.length}日 ／ 延べ ${peopleCount}人</p><p class="muted">実測結果を登録していない欄は空欄で印刷されます。</p>`
     : '<p><strong>この月に印刷できる運転者の記録はありません。</strong></p>';
