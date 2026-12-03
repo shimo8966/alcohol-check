@@ -58,6 +58,7 @@ body.recordActive{padding-bottom:95px}
   .phaseDisclosure{margin-top:4px}
   .phaseDisclosure summary{cursor:pointer;color:#214a73;font-weight:650;min-height:44px;padding:10px 0}
   .phaseSummary{font-size:12px;font-weight:400;color:#405d75;margin-left:6px;white-space:nowrap}
+  .combinedResult{margin-top:8px;min-height:44px}
   .phase h3{margin:2px 0 10px}
   .phase .extraChecks .grid{grid-template-columns:1fr;gap:2px}
   .phase button{width:100%;min-height:44px;padding:8px;font-size:13px}
@@ -150,12 +151,12 @@ body.recordActive{padding-bottom:95px}
 <div id="quickSheet" class="quickSheet hide" role="dialog" aria-modal="true" aria-label="運転者と車両を追加">
  <div class="row" style="justify-content:space-between"><h2>運転者・車両を追加</h2><button type="button" class="alt" onclick="closeFloatingTools()">閉じる ×</button></div>
  <div class="grid" style="margin-top:11px"><div class="field"><label for="quickName">運転者名</label><input id="quickName" tabindex="0" autocomplete="off" placeholder="運転者名" aria-label="運転者名"><button type="button" class="alt moveNext" onclick="focusPlate('quick')">車両番号へ →</button></div><div class="field"><label for="quickPlate">車両番号</label><input id="quickPlate" tabindex="0" autocomplete="off" placeholder="車両番号" aria-label="車両番号"></div></div>
- <div id="quickMeasured" class="hide">
+ <div>
   <p class="muted" id="quickDefaults"></p>
-  <div class="row"><button type="button" onclick="commitQuickAdd('both')">前後とも実測済みで追加</button><button type="button" class="alt" onclick="commitQuickAdd('before')">運転前のみ実測済みで追加</button></div>
+  <div class="row"><button type="button" class="quickAddConfirm" onclick="commitQuickAdd('both')">前後とも実測済みで追加</button><button type="button" class="alt" onclick="commitQuickAdd('before')">運転前のみ実測済みで追加</button></div>
  </div>
  <p id="quickAddError" class="muted" role="alert" hidden></p>
- <button id="quickRosterOnly" type="button" class="quickAddConfirm" style="width:100%;margin-top:8px" onclick="commitQuickAdd()">この日に追加</button>
+ <button type="button" class="alt" style="margin-top:8px" onclick="commitQuickAdd('roster')">氏名・車両だけ追加</button>
 </div>
 <div id="toast" role="status"></div><script src="report-pdf.js?v=44"></script><script>
 const KEY='maruhachi_alcohol_ver44';
@@ -294,6 +295,11 @@ function previousCrew(date){
   return crew.length?{date:day,crew}:null;
 }
 const phaseNames={before:'運転前',after:'運転後'};
+const addModes={
+  both:{label:'前後実測済み（初期値）',phases:['before','after']},
+  before:{label:'運転前実測済み（初期値）',phases:['before']},
+  roster:{label:'氏名・車両だけ追加',phases:[]}
+};
 const resultOptions={method:['対面','TEL','TVTEL','その他'],detectorUsed:['有','無'],condition:['良','否'],alcohol:['無','有']};
 const pairKey=p=>JSON.stringify([String(p.name??'').trim(),String(p.plate??'').trim()]);
 const validPair=p=>Boolean(String(p.name??'').trim()&&String(p.plate??'').trim());
@@ -351,7 +357,8 @@ function personHtml(p,i){
     <span class="phaseStatus" aria-live="polite"></span>
     <button type="button" aria-label="${title}の実測結果を登録" onclick="registerResult(${i},'${key}')">実測結果を登録</button>
   </section>`;
-  const phases=`<div class="phaseGrid">${Object.entries(phaseNames).map(([key,title])=>phase(key,title)).join('')}</div>`;
+  const phases=`<div class="phaseGrid">${Object.entries(phaseNames).map(([key,title])=>phase(key,title)).join('')}</div>
+    <button type="button" class="alt combinedResult hide" onclick="registerResult(${i},'both')">前後とも実測済みで登録</button>`;
   const results=fromOverview
     ? `<details class="phaseDisclosure"><summary>測定結果 <span class="phaseSummary"></span></summary>${phases}</details>`
     : phases;
@@ -418,6 +425,7 @@ function updateResultLabels(people){
       status.classList.toggle('done',registered||legacy);
       phase.querySelector('button').disabled=registered;
     });
+    node.querySelector('.combinedResult').classList.toggle('hide',Boolean(resultForPrint(p.before).review||resultForPrint(p.after).review));
   });
 }
 
@@ -434,17 +442,21 @@ function renderCrewOptions(people){
   const select=document.getElementById('crewSelect');
   const active=new Set(people.map(pairKey)), choices=[];
   rememberDrivers(choices,db.settings.masters);
-  select.replaceChildren(new Option('選択してこの日に追加',''));
-  for(const p of choices){
-    if(!active.has(pairKey(p)))select.add(new Option(p.name+' ／ '+p.plate,pairKey(p)));
+  select.replaceChildren(new Option('運転者と測定の状況を選択',''));
+  const available=choices.filter(p=>!active.has(pairKey(p)));
+  if(!available.length)return;
+  for(const [key,mode] of Object.entries(addModes)){
+    for(const p of available){
+      select.add(new Option(`${mode.label}｜${p.name} ／ ${p.plate}`,JSON.stringify([key,p.name,p.plate])));
+    }
   }
 }
 
 function addRegisteredDriver(select){
   if(!select.value)return;
-  const [name,plate]=JSON.parse(select.value);
+  const [key,name,plate]=JSON.parse(select.value);
   select.value='';
-  addDriver({name,plate});
+  addDriver({name,plate},{phases:addModes[key].phases});
 }
 
 function addDriver(pair,{phases=[],report=toast}={}){
@@ -464,7 +476,8 @@ function addDriver(pair,{phases=[],report=toast}={}){
   people.push(person);
   if(!saveDay(people))return false;
   renderPersons(people);
-  toast(pair.name+'さんを追加しました。');
+  const suffix=phases.length===2?'前後の実測結果を登録しました。':phases.length?'運転前の実測結果を登録しました。':'氏名・車両だけを追加しました。';
+  toast(pair.name+'さんの'+suffix);
   return true;
 }
 
@@ -556,24 +569,28 @@ document.getElementById('persons').addEventListener('change',event=>{
 });
 window.addEventListener('pagehide',saveDayIfEditing);
 
-function registerResult(i,k){
-  const people=collect(),p=people[i],x=p[k];
+function registerResult(i,phase){
+  const people=collect(),p=people[i];
   if(!validPair(p)){toast('運転者名と車両番号を入力してください。');return}
-  const time=normalizedResultTime(x.time);
-  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!x.value||!Number.isFinite(Number(x.value))||Number(x.value)<0){
-    toast('実際の確認時刻と測定値を入力してください。');return;
+  const keys=phase==='both'?['before','after']:[phase];
+  const checker=currentChecker();
+  for(const key of keys){
+    const result=p[key];
+    const time=normalizedResultTime(result.time);
+    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!result.value||!Number.isFinite(Number(result.value))||Number(result.value)<0){
+      toast(phaseNames[key]+'の確認時刻と測定値を入力してください。');return;
+    }
+    if(Object.entries(resultOptions).some(([field,choices])=>!choices.includes(result[field]))){
+      toast(phaseNames[key]+'の「詳細」を開いて確認内容を入力してください。');return;
+    }
+    Object.assign(result,{time,review:'registered',checker});
   }
-  if(Object.entries(resultOptions).some(([f,choices])=>!choices.includes(x[f]))){
-    toast('「詳細」を開いて確認内容を入力してください。');return;
-  }
-  x.time=time;
-  x.review='registered';
-  x.checker=currentChecker();
   if(!saveDay(people))return;
-  const field=document.getElementById(`person-${i}-${k}-time`);
-  field.value=time;
+  for(const key of keys){
+    document.getElementById(`person-${i}-${key}-time`).value=p[key].time;
+  }
   updateResultLabels(people);
-  toast(phaseNames[k]+'の実測結果を登録しました。');
+  toast((phase==='both'?'運転前後':phaseNames[phase])+'の実測結果を登録しました。');
 }
 function currentChecker(){return db.settings.checker.trim()||DEFAULT_CHECKER}
 function saveSettings(){db.settings.company=document.getElementById('company').value;db.settings.checker=document.getElementById('checker').value;db.settings.before=document.getElementById('defaultBefore').value;db.settings.after=document.getElementById('defaultAfter').value;persist()}function renderSettings(){let s=db.settings;document.getElementById('company').value=s.company;document.getElementById('checker').value=s.checker;document.getElementById('checker').placeholder='初期値：'+DEFAULT_CHECKER;document.getElementById('defaultBefore').value=s.before;document.getElementById('defaultAfter').value=s.after;document.getElementById('masterList').innerHTML=s.masters.map((p,i)=>`<div class="grid" style="margin-bottom:8px"><input aria-label="運転者名" placeholder="運転者名" value="${esc(p.name)}" onchange="updateMaster(${i},'name',this.value)"><div class="row" style="flex-wrap:nowrap"><input aria-label="車両番号" placeholder="車両番号" value="${esc(p.plate)}" onchange="updateMaster(${i},'plate',this.value)"><button class="warn" onclick="deleteMaster(${i})">×</button></div></div>`).join('')}function updateMaster(i,key,value){db.settings.masters[i][key]=value;persist();renderCrewOptions(collect())}function addMaster(){db.settings.masters.push({name:'',plate:''});persist();renderSettings()}function deleteMaster(i){db.settings.masters.splice(i,1);persist();renderSettings();renderCrewOptions(collect())}
@@ -599,9 +616,7 @@ function openQuickAdd(){
   closeFloatingTools();
   document.getElementById('quickName').value='';
   document.getElementById('quickPlate').value='';
-  document.getElementById('quickMeasured').classList.toggle('hide',!fromOverview);
-  document.getElementById('quickRosterOnly').textContent=fromOverview?'氏名・車両だけ追加':'この日に追加';
-  document.getElementById('quickDefaults').textContent=`実測結果が初期値と同じ場合：前 ${defaultResultTime('before')} ／ 後 ${defaultResultTime('after')}・0.00 mg/L・TEL・使用 有・状態 良・酒気帯び 無 ／ 確認者 ${currentChecker()}`;
+  document.getElementById('quickDefaults').textContent=`次の実測結果で追加：前 ${defaultResultTime('before')} ／ 後 ${defaultResultTime('after')}・0.00 mg/L・TEL・使用 有・状態 良・酒気帯び 無 ／ 確認者 ${currentChecker()}`;
   document.getElementById('quickAddError').hidden=true;
   document.getElementById('quickBackdrop').classList.remove('hide');
   document.getElementById('quickSheet').classList.remove('hide');
@@ -680,7 +695,7 @@ function commitQuickAdd(mode){
     error.textContent=message;
     error.hidden=false;
   };
-  const phases=mode==='both'?['before','after']:mode==='before'?['before']:[];
+  const {phases}=addModes[mode];
   error.hidden=true;
   if(addDriver({name,plate},{phases,report}))closeFloatingTools();
 }
