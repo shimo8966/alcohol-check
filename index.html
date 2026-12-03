@@ -83,16 +83,21 @@ body.recordActive{padding-bottom:95px}
     .phase input,.phase select,.identityGrid input{padding:8px;font-size:16px}
   }
 }
-.logoHeader{display:flex;align-items:center;justify-content:center;gap:16px}
-.logoHeader b{font-size:clamp(16px,4.8vw,19px)}
-.logoFrame{width:66px;height:66px;position:relative;flex:none}
+.logoHeader{
+  --logo-size:clamp(68px,20vw,80px);
+  display:grid;align-items:center;
+  grid-template-columns:calc(var(--logo-size) + 4px) minmax(0,1fr) calc(var(--logo-size) + 4px);
+  padding-inline:12px;text-align:center;
+}
+.logoHeader b{font-size:clamp(16px,4.2vw,19px);text-wrap:balance}
+.logoFrame{width:var(--logo-size);height:var(--logo-size);position:relative}
 .logoFrame img{position:absolute;left:50%;top:50%;width:100%;height:100%;max-width:none;object-fit:cover;transform:translate(-50%,-50%)}
 .logoFrame::before,.logoFrame::after{
   content:"";position:absolute;z-index:1;pointer-events:none;
   left:50%;top:38%;transform:translate(-50%,-50%);
 }
 .logoFrame::before{
-  width:100px;height:35px;
+  width:128%;height:35px;
   clip-path:polygon(
     50% 0%,52% 27%,55% 40%,65% 46%,100% 50%,
     65% 54%,55% 60%,52% 73%,50% 100%,
@@ -134,7 +139,7 @@ body.recordActive{padding-bottom:95px}
   display:block;margin:3px 1px 0;border-radius:1px;
   background:#153453;color:#f7fbff;text-align:center;font:bold 5px/8px system-ui,sans-serif;
 }
-</style></head><body><header class="logoHeader"><span class="logoFrame"><img src="header-logo.png" alt="" width="66" height="66"><span class="logoRelief" aria-hidden="true"></span><span class="logoDetector" aria-hidden="true"><span>0.00</span></span></span><div><b>アルコールチェック記録</b><small><span>iPhone・iPad・Android対応</span> <span>Ver.44 ／ この端末に保存</span></small></div></header><main class="wrap"><div class="nav"><button id="tabRecord" onclick="openFullRecord()">今日の記録</button><button id="tabOverview" class="alt" onclick="showTab('overview')">月間一覧</button><button id="tabMonthly" class="alt" onclick="showTab('monthly')">月末のPDF</button><button id="tabSettings" class="alt" onclick="showTab('settings')">初期設定</button></div>
+</style></head><body><header class="logoHeader"><span class="logoFrame"><img src="header-logo.png" alt="" width="80" height="80"><span class="logoRelief" aria-hidden="true"></span><span class="logoDetector" aria-hidden="true"><span>0.00</span></span></span><div><b>アルコールチェック記録</b><small><span>iPhone・iPad・Android対応</span> <span>Ver.44 ／ この端末に保存</span></small></div></header><main class="wrap"><div class="nav"><button id="tabRecord" onclick="openFullRecord()">今日の記録</button><button id="tabOverview" class="alt" onclick="showTab('overview')">月間一覧</button><button id="tabMonthly" class="alt" onclick="showTab('monthly')">月末のPDF</button><button id="tabSettings" class="alt" onclick="showTab('settings')">初期設定</button></div>
 <section id="record"><div class="card"><button id="backToOverview" class="alt hide" onclick="showTab('overview')">‹ 月間一覧へ戻る</button><h2>記録日と天候</h2><div class="grid dateSite"><div class="field"><label>日付</label><input type="text" inputmode="numeric" class="textLike" id="date" placeholder="2026-11-08" onchange="normalizeDateField();loadDay();refreshDateCalendar()"><div class="calendarActions"><button type="button" class="alt" id="calendarToggle" aria-expanded="false" aria-controls="calendarPanel" onclick="toggleDateCalendar()">📅 カレンダーから選ぶ</button><span id="dateWeekday" aria-live="polite"></span></div><div id="calendarPanel" class="calendarPanel hide"><div class="calendarHeader"><button type="button" class="alt" onclick="moveCalendarMonth(-1)" aria-label="前の月">‹</button><strong id="calendarMonthTitle"></strong><button type="button" class="alt" onclick="moveCalendarMonth(1)" aria-label="次の月">›</button></div><div id="calendarGrid" class="calendarGrid" role="group" aria-label="日付を選択"></div><div class="calendarActions"><button type="button" class="alt" onclick="chooseCalendarDate(isoLocal())">今日を選ぶ</button><button type="button" class="alt" onclick="toggleDateCalendar(false)">閉じる</button></div><div class="calendarLegend" id="calendarLegend">月〜日で表示。緑色は保存済みの日です。</div>
 <div class="calendarManageBar"><button type="button" class="alt" id="bulkModeButton" onclick="toggleBulkDeleteMode()">🗑 カレンダーでまとめて削除</button><button type="button" class="alt hide" id="bulkCancelButton" onclick="toggleBulkDeleteMode(false)">選択をやめる</button><button type="button" class="alt hide" id="bulkSelectMonthButton" onclick="selectRecordedMonth()">この月の記録をすべて選択</button><button type="button" class="alt hide" id="bulkBackupButton" onclick="exportBackup()">先にバックアップを保存</button><span class="calendarBulkText hide" id="bulkSelectionCount" aria-live="polite">0日選択中</span><button type="button" class="warn hide" id="bulkDeleteButton" disabled onclick="deleteSelectedDays()">選択した記録を削除</button></div></div><div class="hintMini">日付は直接入力することもできます（例：2026-11-08）。</div></div><div class="field"><label>現場名（任意）</label><input id="site" placeholder="例：現場No.1" oninput="scheduleSave()"></div></div><div class="grid"><div class="field"><label>天候</label><select id="weather" onchange="scheduleSave()"><option value="">未選択</option><option>晴れ</option><option>くもり</option><option>雨</option><option>雪</option><option>その他</option></select></div><div class="field"><label>現在地の天気</label><button class="alt" style="width:100%" onclick="getWeather()">📍 天候を自動取得</button></div></div><div class="muted" id="weatherMsg">位置情報を許可すると現在地付近の天候を取得できます。実際の現場と異なれば手動で変更してください。</div></div><div class="card punchCard">
 <h2>運転者・車両</h2>
