@@ -753,10 +753,14 @@ function showMonthPdf(month){
 }
 function renderMonthly(){
   const days=daysForMonth();
-  const people=days.flatMap(d=>printPeople(db.days[d]));
-  const peopleCount=people.length;
+  const peopleCount=days.reduce((count,date)=>count+printPeople(db.days[date]).length,0);
+  const pending=days.filter(date=>printPeople(db.days[date]).some(person=>
+    [person.before,person.after].some(result=>!resultForPrint(result).review)));
   document.getElementById('monthList').innerHTML=peopleCount
-    ? `<p>帳票 ${days.length}日 ／ 延べ ${peopleCount}人</p><p class="muted">実測結果を登録していない欄は空欄で印刷されます。</p>`
+    ? `<p>帳票 ${days.length}日 ／ 延べ ${peopleCount}人</p>${pending.length
+      ? `<p class="muted">赤丸が空欄の測定は、実際に確認した分を登録するとPDFに入ります。</p>
+         <div class="row">${pending.map(date=>`<button type="button" class="alt" onclick="openReportResults('${date}')">${Number(date.slice(5,7))}/${Number(date.slice(8))}の測定結果</button>`).join('')}</div>`
+      : ''}`
     : '<p><strong>この月に印刷できる運転者の記録はありません。</strong></p>';
   const preview=document.getElementById('screenPreview');
   preview.replaceChildren();
@@ -764,7 +768,16 @@ function renderMonthly(){
   document.getElementById('printHelp').classList.add('hide');
   document.getElementById('printArea').innerHTML=days.map(d=>pageHtml(d,db.days[d])).join('');
 }
-const wd=['日','月','火','水','木','金','土'];function pageHtml(d,day,{showDrafts=false}={}){
+function openReportResults(date){
+  editOverviewDate(date);
+  const index=renderedPeople.findIndex(person=>[person.before,person.after].some(result=>!resultForPrint(result).review));
+  const details=document.querySelectorAll('#persons .phaseDisclosure')[index];
+  if(details){
+    details.open=true;
+    details.scrollIntoView({block:'nearest'});
+  }
+}
+const wd=['日','月','火','水','木','金','土'];function pageHtml(d,day){
  const date=new Date(d+'T12:00:00');
  const people=printPeople(day);
  const fmt=v=>v===''||v==null?'':Number.isFinite(Number(v))?Number(v).toFixed(2):'';
@@ -781,15 +794,10 @@ const wd=['日','月','火','水','木','金','土'];function pageHtml(d,day,{sh
    if(result.review==='registered')return result.checker;
    return '';
   }).filter(Boolean))].join(' ／ ');
-  const checkerLabel=checkers||(showDrafts?currentChecker():'');
-  const side=(phase,result,confirmed)=>{
-   const draft=showDrafts&&result&&!confirmed.review;
-   const x=draft?{...result,time:result.time||defaultResultTime(phase)}:confirmed;
-   return `<td rowspan="3">${esc(x.time||'')}</td><td rowspan="3">${choicesPrint(x.detectorUsed,['有','無'])}</td><td rowspan="3">${method(x)}</td><td rowspan="3">${choicesPrint(x.condition,['良','否'])}</td><td rowspan="3">${fmt(x.value)}</td><td rowspan="3">${choicesPrint(x.alcohol,['有','無'])}</td><td rowspan="3">${esc(x.instruction||'')}</td><td rowspan="3">${esc(x.remarks||'')}</td>`;
-  };
+  const side=x=>`<td rowspan="3">${esc(x.time||'')}</td><td rowspan="3">${choicesPrint(x.detectorUsed,['有','無'])}</td><td rowspan="3">${method(x)}</td><td rowspan="3">${choicesPrint(x.condition,['良','否'])}</td><td rowspan="3">${fmt(x.value)}</td><td rowspan="3">${choicesPrint(x.alcohol,['有','無'])}</td><td rowspan="3">${esc(x.instruction||'')}</td><td rowspan="3">${esc(x.remarks||'')}</td>`;
   // Each driver occupies three actual table rows. Checker's name repeats for every driver.
   // Inspection columns span only that driver's three rows, never adjacent drivers.
-  const first=`<tr class="personFirst"><td class="whoLine">${esc(checkerLabel)}</td>${side('before',p.before,b)}${side('after',p.after,a)}</tr>`;
+  const first=`<tr class="personFirst"><td class="whoLine">${esc(checkers)}</td>${side(b)}${side(a)}</tr>`;
   const second=`<tr class="personMiddle"><td class="whoLine">${esc(p.name||'')}</td></tr>`;
   const third=`<tr class="personLast"><td class="whoLine">${esc(p.plate||'')}</td></tr>`;
   return first+second+third;
@@ -903,7 +911,7 @@ function previewMonth(){
   const preview=document.getElementById('screenPreview');
   preview.style.display='block';
   preview.innerHTML='<p class="previewTitle">印刷イメージ</p>'+
-    daysForMonth().map(d=>'<div class="previewPaper">'+pageHtml(d,db.days[d],{showDrafts:true})+'</div>').join('');
+    [...document.querySelectorAll('#printArea .printPage')].map(page=>'<div class="previewPaper">'+page.outerHTML+'</div>').join('');
   return true;
 }
 function buildPrintPages(){
