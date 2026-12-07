@@ -432,7 +432,7 @@ function renderPersons(people){
     }
   }
   document.getElementById('persons').innerHTML=renderedPeople.map(personHtml).join('');
-  renderCrewOptions(people);
+  renderCrewOptions(renderedPeople);
   updateResultLabels(people);
 
 }
@@ -468,16 +468,30 @@ function rememberDrivers(masters,people){
   }
 }
 
+function pendingPhases(person,phases){
+  return phases.filter(key=>!resultForPrint(person[key]).review);
+}
+
+function matchesInitialResult(result,initial){
+  return validResult(result)&&normalizedResultTime(result.time)===initial.time&&
+    Number(result.value)===Number(initial.value)&&
+    [...Object.keys(resultOptions),'instruction','remarks'].every(field=>result[field]===initial[field]);
+}
+
 function renderCrewOptions(people){
   const select=document.getElementById('crewSelect');
-  const active=new Set(people.map(pairKey)), choices=[];
-  rememberDrivers(choices,db.settings.masters);
+  const active=new Map(people.map(person=>[pairKey(person),person]));
+  const choices=[],initial=blankPerson();
+  rememberDrivers(choices,[...db.settings.masters,...people]);
   select.replaceChildren(new Option('運転者と測定の状況を選択',''));
-  const available=choices.filter(p=>!active.has(pairKey(p)));
-  if(!available.length)return;
   for(const [key,mode] of Object.entries(addModes)){
-    for(const p of available){
-      select.add(new Option(`${mode.label}｜${p.name} ／ ${p.plate}`,JSON.stringify([key,p.name,p.plate])));
+    for(const person of choices){
+      const existing=active.get(pairKey(person));
+      if(existing){
+        const pending=pendingPhases(existing,mode.phases);
+        if(!pending.length||!pending.every(phase=>matchesInitialResult(existing[phase],initial[phase])))continue;
+      }
+      select.add(new Option(`${mode.label}｜${person.name} ／ ${person.plate}`,JSON.stringify([key,person.name,person.plate])));
     }
   }
 }
@@ -492,9 +506,16 @@ function addRegisteredDriver(select){
 function addDriver(pair,{phases=[],report=toast}={}){
   if(!validPair(pair)){report('氏名と車両番号を入力してください。');return false}
   const people=collect();
-  if(people.some(p=>pairKey(p)===pairKey(pair))){report('この運転者と車両は追加済みです。');return false}
-  const person=blankPerson(pair);
-  for(const key of phases){
+  const existing=people.find(p=>pairKey(p)===pairKey(pair));
+  const initial=blankPerson(pair);
+  const person=existing||initial;
+  const pending=pendingPhases(person,phases);
+  if(existing&&!pending.length){report('該当する記録は追加済みです。');return false}
+  if(existing&&!pending.every(key=>matchesInitialResult(person[key],initial[key]))){
+    report('入力済みの内容が初期値と異なります。測定結果の「詳細」で実際の内容を確認してください。');
+    return false;
+  }
+  for(const key of pending){
     const result=person[key];
     const time=normalizedResultTime(result.time);
     if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){
@@ -503,7 +524,7 @@ function addDriver(pair,{phases=[],report=toast}={}){
     }
     Object.assign(result,{time,review:'registered',checker:currentChecker()});
   }
-  people.push(person);
+  if(!existing)people.push(person);
   if(!saveDay(people))return false;
   renderPersons(people);
   const suffix=phases.length===2?'前後の実測結果を登録しました。':phases.length?'運転前の実測結果を登録しました。':'氏名・車両だけを追加しました。';
@@ -802,7 +823,7 @@ function renderMonthly(){
     [person.before,person.after].some(result=>!resultForPrint(result).review)));
   document.getElementById('monthList').innerHTML=peopleCount
     ? `<p>帳票 ${days.length}日 ／ 延べ ${peopleCount}人</p>${pending.length
-      ? `<p class="muted">空欄の測定は、該当日の「詳細」で点呼済みにするとPDFに入ります。</p>
+      ? `<p class="muted">点呼が済み、実測結果が初期値と同じ場合は、該当日の運転者一覧から「前後実測済み（初期値）」などを選ぶと赤丸が入ります。</p>
          <div class="row">${pending.map(date=>`<button type="button" class="alt" onclick="openReportResults('${date}')">${Number(date.slice(5,7))}/${Number(date.slice(8))}の測定結果</button>`).join('')}</div>`
       : ''}`
     : '<p><strong>この月に印刷できる運転者の記録はありません。</strong></p>';
