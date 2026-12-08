@@ -850,8 +850,6 @@ const wd=['日','月','火','水','木','金','土'];function pageHtml(d,day){
  const date=new Date(d+'T12:00:00');
  const people=printPeople(day);
  const initial=blankPerson();
- const hasReference=people.some(person=>showReportDefaults(day,person)&&
-   [person.before,person.after].some(result=>!resultForPrint(result).review));
  const fmt=v=>v===''||v==null?'':Number.isFinite(Number(v))?Number(v).toFixed(2):'';
  const choicesPrint=(v,choices)=>{
   const value=String(v??'').trim();
@@ -974,7 +972,6 @@ const wd=['日','月','火','水','木','金','土'];function pageHtml(d,day){
  <div class="tableFrame"><table class="recordGrid"><colgroup><col style="width:18%">${'<col style="width:5.125%">'.repeat(16)}</colgroup>
  <thead><tr><th rowspan="2" class="identityHead"><div class="identitySlices"><span>確認者名</span><span>運転者名</span><span>車両番号</span></div></th><th colspan="8">運転前点呼</th><th colspan="8">運転後点呼</th></tr>
  <tr>${head()}${head()}</tr></thead><tbody>${people.map(resultRow).join('')}${blank}</tbody></table></div>
- ${hasReference?'<p class="foot">この帳票には点呼未登録の参考値が含まれます。</p>':''}
  </article>`;
 }
 
