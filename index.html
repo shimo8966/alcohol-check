@@ -382,7 +382,7 @@ function personHtml(p,i){
       ${field(key,'method','確認方法')}${field(key,'detectorUsed','検知器の使用')}
       ${field(key,'condition','検知器の状態')}${field(key,'alcohol','酒気帯び')}
       ${field(key,'instruction','指示事項')}${field(key,'remarks','その他')}
-    </div><label class="check phaseComplete hide"><input type="checkbox" data-check-phase="${key}" data-i="${i}"> 点呼済み</label></details>
+    </div></details>
     <span class="phaseStatus" aria-live="polite"></span>
   </section>`;
   const phases=`<div class="phaseGrid">${Object.entries(phaseNames).map(([key,title])=>phase(key,title)).join('')}</div>`;
@@ -454,7 +454,6 @@ function updateResultLabels(people){
       const status=phase.querySelector('.phaseStatus');
       status.textContent=registered?'登録済み':legacy?'引き継いだ記録':'';
       status.classList.toggle('done',registered||legacy);
-      phase.querySelector('.phaseComplete').classList.toggle('hide',registered||legacy);
     });
   });
 }
@@ -614,22 +613,12 @@ function validResult(result){
 
 document.getElementById('persons').addEventListener('change',event=>{
   const field=event.target;
-  const {i,k,f,checkPhase}=field.dataset;
-  if(!f&&!checkPhase)return;
+  const {i,k,f}=field.dataset;
+  if(!f)return;
   if(f==='time')field.value=normalizedResultTime(field.value);
   const people=collect();
   const person=people[i];
-  if(checkPhase){
-    const result=person[checkPhase];
-    if(!field.checked||resultForPrint(result).review)return;
-    if(!validPair(person)||!validResult(result)){
-      field.checked=false;
-      toast('氏名・車両番号・実際の測定内容を確認してください。');
-      return;
-    }
-    Object.assign(result,{time:normalizedResultTime(result.time),review:'registered',checker:currentChecker()});
-    field.checked=false;
-  }else if(k&&person[k][f]!==field.value){
+  if(k&&person[k][f]!==field.value){
     field.value=person[k][f];
     toast('有効な時刻と測定内容を入力してください。');
   }
@@ -824,27 +813,10 @@ function showMonthPdf(month){
 function renderMonthly(){
   const days=daysForMonth();
   const peopleCount=days.reduce((count,date)=>count+printPeople(db.days[date]).length,0);
-  const pending=days.filter(date=>printPeople(db.days[date]).some(person=>
-    [person.before,person.after].some(result=>!resultForPrint(result).review)));
   document.getElementById('monthList').innerHTML=peopleCount
-    ? `<p>帳票 ${days.length}日 ／ 延べ ${peopleCount}人</p>${pending.length
-      ? `<p class="muted">PDFには確認前の参考値も表示されます。点呼が済んだ方は、該当日の測定結果で登録できます。</p>
-         <div class="row">${pending.map(date=>`<button type="button" class="alt" onclick="openReportResults('${date}')">${Number(date.slice(5,7))}/${Number(date.slice(8))}の測定結果</button>`).join('')}</div>`
-      : ''}`
+    ? `<p>帳票 ${days.length}日 ／ 延べ ${peopleCount}人</p>`
     : '<p><strong>この月に印刷できる運転者の記録はありません。</strong></p>';
   document.getElementById('printHelp').classList.add('hide');
-}
-function openReportResults(date){
-  editOverviewDate(date);
-  const index=renderedPeople.findIndex(person=>[person.before,person.after].some(result=>!resultForPrint(result).review));
-  const details=document.querySelectorAll('#persons .phaseDisclosure')[index];
-  if(details){
-    details.open=true;
-    for(const phase of details.querySelectorAll('.phase')){
-      if(!phase.querySelector('.phaseComplete').classList.contains('hide'))phase.querySelector('.extraChecks').open=true;
-    }
-    details.scrollIntoView({block:'nearest'});
-  }
 }
 const wd=['日','月','火','水','木','金','土'];function pageHtml(d,day){
  const date=new Date(d+'T12:00:00');
@@ -858,14 +830,15 @@ const wd=['日','月','火','水','木','金','土'];function pageHtml(d,day){
  const method=(x)=>choicesPrint(x?.method,['対面','TEL','TVTEL']);
  const resultRow=p=>{
   const b=resultForPrint(p.before),a=resultForPrint(p.after);
-  const defaultChecker=db.settings.checker.trim();
+  const showDefaults=showReportDefaults(day,p);
+  const defaultChecker=currentChecker();
   const checkers=[...new Set([b,a].map(result=>{
+   if(result.review==='registered')return result.checker?.trim()||defaultChecker;
    if(result.review==='legacy')return defaultChecker;
-   if(result.review==='registered')return result.checker;
    return '';
-  }).filter(Boolean))].join(' ／ ');
+  }).filter(Boolean))].join(' ／ ')||(showDefaults?defaultChecker:'');
   const side=(key,confirmed)=>{
-   const reference=showReportDefaults(day,p)&&!confirmed.review;
+   const reference=showDefaults&&!confirmed.review;
    const input=p[key];
    const x=reference?{...initial[key],...input}:confirmed;
    return `<td rowspan="3">${esc(x.time||'')}</td><td rowspan="3">${choicesPrint(x.detectorUsed,['有','無'])}</td><td rowspan="3">${method(x)}</td><td rowspan="3">${choicesPrint(x.condition,['良','否'])}</td><td rowspan="3">${fmt(x.value)}</td><td rowspan="3">${choicesPrint(x.alcohol,['有','無'])}</td><td rowspan="3">${esc(x.instruction||'')}</td><td rowspan="3">${esc(x.remarks||'')}</td>`;
